@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HuskyLens Multi-Color Monitor (MCTA3203)</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f4f6f7; margin: 20px; color: #222; }
+  .container { max-width: 780px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+  button { padding: 8px 16px; font-size: 14px; cursor: pointer; background: #2c3e50; color: white; border: none; border-radius: 4px; }
+  button:hover { background: #1a252f; }
+  .grid { display: flex; gap: 20px; }
+  canvas { background: #1e1e1e; border: 1px solid #555; border-radius: 4px; flex-shrink: 0; }
+  .telemetry { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .summary-bar { background: #2c3e50; color: white; padding: 12px 15px; border-radius: 6px; font-size: 18px; font-weight: bold; display: flex; justify-content: space-between; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; }
+  .badge { padding: 6px 12px; border-radius: 5px; color: white; font-weight: bold; font-size: 14px; }
+  .cards { display: flex; flex-direction: column; gap: 6px; flex: 1; overflow-y: auto; max-height: 125px; }
+  .card { background: #f8f9fa; border-left: 5px solid #bdc3c7; padding: 6px 10px; border-radius: 4px; font-size: 14px; display: flex; justify-content: space-between; }
+  .meta { font-size: 13px; color: #555; }
+  pre { background: #ecf0f1; padding: 10px; height: 105px; overflow-y: auto; font-size: 13px; border-radius: 4px; margin-top: 15px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="top-bar">
+    <strong>HuskyLens Multi-Color Detection UI</strong>
+    <div>
+      <span id="status" style="color:red; margin-right:10px;">Disconnected</span>
+      <button id="connectBtn">Connect Arduino</button>
+    </div>
+  </div>
+  <div class="grid">
+    <canvas id="camCanvas" width="320" height="240"></canvas>
+    <div class="telemetry">
+      <div class="summary-bar">
+        <span>Colors Detected:</span>
+        <span id="countText">0</span>
+      </div>
+      <div class="badges" id="badgeContainer">
+        <span style="color:#888; font-size:14px; align-self:center;">No objects in view</span>
+      </div>
+      <div class="cards" id="cardContainer"></div>
+      <div class="meta" id="rateText">Update Interval: -- ms</div>
+    </div>
+  </div>
+  <pre id="log"></pre>
+</div>
+
+<script>
+const COLORS = {
+  1: { name: "Blue", hex: "#3498DB", ring: "#3498DB" },
+  2: { name: "Red", hex: "#E74C3C", ring: "#E74C3C" },
+  3: { name: "Black", hex: "#2C3E50", ring: "#FFFFFF" }
+};
+
+let lastTime = null;
+const canvas = document.getElementById("camCanvas");
+const ctx = canvas.getContext("2d");
+
+function drawGrid() {
+  ctx.clearRect(0, 0, 320, 240);
+  ctx.strokeStyle = "#3a3a3a";
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(160, 0); ctx.lineTo(160, 240);
+  ctx.moveTo(0, 120); ctx.lineTo(320, 120);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#888";
+  ctx.font = "11px Arial";
+  ctx.fillText("X (0–320)", 262, 114);
+  ctx.fillText("Y (0–240)", 166, 14);
+}
+drawGrid();
+
+function appendLog(text) {
+  const log = document.getElementById("log");
+  log.textContent += text + "\n";
+  if (log.textContent.length > 4000) log.textContent = log.textContent.slice(-2800);
+  log.scrollTop = log.scrollHeight;
+}
+
+document.getElementById("connectBtn").addEventListener("click", async () => {
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    document.getElementById("status").textContent = "Connected";
+    document.getElementById("status").style.color = "green";
+
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable);
+    const reader = decoder.readable.getReader();
+
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        const clean = line.trim();
+        if (!clean) continue;
+
+        if (clean === "ERR") {
+          setEmptyState("Waiting for HuskyLens...");
+          appendLog("Status: Waiting for HuskyLens...");
+        } else if (clean === "READY") {
+          setEmptyState("HuskyLens Ready");
+          appendLog("Status: HuskyLens Ready");
+        } else if (clean === "NONE") {
+          setEmptyState("No objects in view");
+          appendLog("Detected (0): None");
+        } else {
+          // Parse semicolon-separated detections: "1,80,100;2,160,120"
+          const items = clean.split(";").map(entry => {
+            const [idStr, xStr, yStr] = entry.split(",");
+            return {
+              id: parseInt(idStr, 10),
+              x: parseInt(xStr, 10),
+              y: parseInt(yStr, 10)
+            };
+          }).filter(obj => !isNaN(obj.id) && !isNaN(obj.x) && !isNaN(obj.y));
+
+          if (items.length > 0) {
+            updateMultiUI(items);
+            const summary = items.map(o => `${(COLORS[o.id] || {name:"Unknown"}).name} (X:${o.x}, Y:${o.y})`).join("  |  ");
+            appendLog(`Detected (${items.length}): ${summary}`);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    alert("Connection error: " + err.message);
+  }
+});
+
+function setEmptyState(message) {
+  document.getElementById("countText").textContent = "0";
+  document.getElementById("badgeContainer").innerHTML = `<span style="color:#888; font-size:14px; align-self:center;">${message}</span>`;
+  document.getElementById("cardContainer").innerHTML = "";
+  drawGrid();
+}
+
+function updateMultiUI(items) {
+  const now = performance.now();
+  if (lastTime) document.getElementById("rateText").textContent = `Update Interval: ${Math.round(now - lastTime)} ms`;
+  lastTime = now;
+
+  // Count unique colors vs total objects detected
+  const uniqueIds = [...new Set(items.map(i => i.id))];
+  document.getElementById("countText").textContent = `${uniqueIds.length} (${items.length} obj)`;
+
+  // Render color badges for each unique color detected
+  const badgeContainer = document.getElementById("badgeContainer");
+  badgeContainer.innerHTML = uniqueIds.map(id => {
+    const info = COLORS[id] || { name: "Unknown", hex: "#7F8C8D" };
+    return `<span class="badge" style="background:${info.hex};">${info.name}</span>`;
+  }).join("");
+
+  // Render individual coordinate cards and plot on canvas
+  const cardContainer = document.getElementById("cardContainer");
+  cardContainer.innerHTML = "";
+  drawGrid();
+
+  items.forEach(obj => {
+    const info = COLORS[obj.id] || { name: "Unknown", hex: "#7F8C8D", ring: "#FFFFFF" };
+
+    // Add coordinate row
+    const card = document.createElement("div");
+    card.className = "card";
+    card.style.borderLeftColor = info.hex;
+    card.innerHTML = `<strong>${info.name}</strong><span>X: ${obj.x}, Y: ${obj.y}</span>`;
+    cardContainer.appendChild(card);
+
+    // Draw target ring on canvas
+    ctx.strokeStyle = info.ring;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, 14, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Draw label badge above each target
+    const label = `${info.name} (X:${obj.x}, Y:${obj.y})`;
+    ctx.font = "bold 11px Arial";
+    const textWidth = ctx.measureText(label).width;
+    const labelX = Math.min(Math.max(4, obj.x - textWidth / 2), 316 - textWidth);
+    const labelY = obj.y < 32 ? obj.y + 28 : obj.y - 20;
+
+    ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+    ctx.fillRect(labelX - 4, labelY - 11, textWidth + 8, 15);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(label, labelX, labelY);
+  });
+}
+</script>
+</body>
+</html>
