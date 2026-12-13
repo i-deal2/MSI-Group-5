@@ -26,4 +26,4 @@
 3. Restart the Arduino IDE.
 
 ## Video Links
-* [Video]()
+* [Video](https://vt.tiktok.com/ZSGkqjuVC/)
