@@ -48,12 +48,13 @@
 ## Software Setup
 
 ### 1. Arduino Uno (Modbus Slave)
-1. Open the Arduino IDE and install the required libraries from the **Library Manager**:
-   * `Adafruit MPU6050`
-   * `Adafruit Unified Sensor`
-2. Connect the Arduino Uno to your computer and upload the slave `.ino` sketch (`SoftwareSerial`, `Wire`, and custom CRC-16 Modbus RTU polling are built in).
+1. Open the Arduino IDE and check for the required **external libraries** (these do not come pre-installed). If they are not found under **Sketch → Include Library**, install them from the **Library Manager** (**Sketch → Include Library → Manage Libraries...**):
+   * `Adafruit MPU6050` *(click **Install All** if prompted to include dependencies like `Adafruit BusIO`)*
+   * `Adafruit Unified Sensor` *(install manually if not pulled in automatically)*
+   * *(Note: `Wire.h` and `SoftwareSerial.h` are built into the Arduino IDE, and custom CRC-16 Modbus RTU polling is included directly in the sketch.)*
+2. Connect the Arduino Uno to your computer and upload the slave `.ino` sketch.
 3. Close the Arduino Serial Monitor after uploading so the USB serial port is free.
-
+   
 ### 2. Raspberry Pi (Modbus Master & Web Dashboard)
 1. Plug the Arduino Uno into any USB-A port on the Raspberry Pi and verify the serial port name:
    ```bash
