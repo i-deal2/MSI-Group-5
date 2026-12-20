@@ -60,4 +60,4 @@
    ```bash
    ls /dev/ttyUSB* /dev/ttyACM*
 
-(Video Link)[https://vt.tiktok.com/ZSGb8mY1d/]
+[Video Link](https://vt.tiktok.com/ZSGb8mY1d/)
