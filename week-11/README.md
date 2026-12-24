@@ -5,4 +5,4 @@
 * **Serial Plotter** (built into the Arduino IDE for real-time visualization of raw vs. filtered signals)
 * **Python / MATLAB** (optional, for post-processing and advanced signal analysis)
 
-### (Video Link)
+### [Video Link]()
